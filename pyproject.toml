@@ -1,0 +1,10 @@
+[project]
+name = "wubivirtualkeyboard"
+version = "0.1.0"
+description = "一个基于 PySide6 的桌面悬浮键盘：按下按键时高亮对应键位，并显示该键的字根、键名字根、一级简码和分区信息。"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "pynput>=1.8.2",
+    "pyside6>=6.12.1",
+]
