@@ -8,6 +8,7 @@ assets/WubiUnits.ttf 负责把这些码位渲染成字根字形。
 from __future__ import annotations
 
 import getpass
+import json
 import os
 import re
 import sys
@@ -116,6 +117,95 @@ def format_hotkey(spec: str) -> str:
 
 
 HOTKEY_LABEL = format_hotkey(TOGGLE_HOTKEY)
+
+
+# ---------------------------------------------------------------------------
+# 外部配置
+# ---------------------------------------------------------------------------
+CONFIG_NAME = "config.json"
+_CONFIG_RANGES = {
+    "KEYBOARD_SCALE": (0.2, 2.0),
+    "BACKGROUND_OPACITY": (0.0, 1.0),
+    "FONT_OPACITY": (0.0, 1.0),
+}
+
+
+def config_path() -> Path:
+    """配置文件放在程序旁边：打包后是 main.exe 所在目录，不是 _MEIPASS。"""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / CONFIG_NAME
+    return Path(__file__).resolve().parent / CONFIG_NAME
+
+
+def _config_number(data: dict, name: str, errors: list[str]) -> float | None:
+    if name not in data:
+        return None
+    value = data[name]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        errors.append(f"{name} 必须是数字")
+        return None
+    low, high = _CONFIG_RANGES[name]
+    result = float(value)
+    if not low <= result <= high:
+        errors.append(f"{name} 必须在 {low} ~ {high} 之间")
+        return None
+    return result
+
+
+def load_user_config() -> str | None:
+    """读取程序目录下的 config.json 覆盖可调参数；返回需要提示的错误。"""
+    global KEYBOARD_SCALE, BACKGROUND_OPACITY, FONT_OPACITY, TOGGLE_HOTKEY, HOTKEY_LABEL
+
+    path = config_path()
+    if not path.exists():
+        defaults = {
+            "KEYBOARD_SCALE": KEYBOARD_SCALE,
+            "BACKGROUND_OPACITY": BACKGROUND_OPACITY,
+            "FONT_OPACITY": FONT_OPACITY,
+            "TOGGLE_HOTKEY": TOGGLE_HOTKEY,
+        }
+        try:
+            path.write_text(
+                json.dumps(defaults, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        except OSError:
+            pass  # 目录不可写时静默使用内置默认值
+        return None
+
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return f"无法读取 {path.name}：{exc}"
+    if not isinstance(data, dict):
+        return f"{path.name} 的顶层必须是 JSON 对象"
+
+    errors: list[str] = []
+    for name in _CONFIG_RANGES:
+        value = _config_number(data, name, errors)
+        if value is None:
+            continue
+        if name == "KEYBOARD_SCALE":
+            KEYBOARD_SCALE = value
+        elif name == "BACKGROUND_OPACITY":
+            BACKGROUND_OPACITY = value
+        else:
+            FONT_OPACITY = value
+
+    if "TOGGLE_HOTKEY" in data:
+        hotkey = data["TOGGLE_HOTKEY"]
+        if not isinstance(hotkey, str):
+            errors.append("TOGGLE_HOTKEY 必须是字符串")
+        else:
+            try:
+                keyboard.HotKey.parse(hotkey)
+            except Exception as exc:
+                errors.append(f"TOGGLE_HOTKEY 无效：{exc}")
+            else:
+                TOGGLE_HOTKEY = hotkey
+                HOTKEY_LABEL = format_hotkey(hotkey)
+
+    return "；".join(errors) if errors else None
 
 
 def background_color(color: QColor | str) -> QColor:
@@ -646,6 +736,14 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("五笔字根键盘")
     app.setQuitOnLastWindowClosed(False)
+
+    config_error = load_user_config()
+    if config_error:
+        QMessageBox.warning(
+            None,
+            "五笔字根键盘",
+            f"配置文件有误，已使用默认值：\n{config_error}",
+        )
 
     if not acquire_lock():
         QMessageBox.information(

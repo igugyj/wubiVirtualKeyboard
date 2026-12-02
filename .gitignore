@@ -8,3 +8,6 @@ wheels/
 
 # Virtual environments
 .venv
+
+# 用户本地配置（首次运行自动生成）
+config.json
